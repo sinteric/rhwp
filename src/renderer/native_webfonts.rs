@@ -2,9 +2,13 @@
 //!
 //! 호출자가 지정한 글꼴과 설치된 글꼴 프로그램을 먼저 확인하며, 고정된 공급
 //! 원장에 있는 글꼴만 사용자 캐시에 내려받는다.
+//!
+//! 내려받기는 `native-webfonts` feature(기본값)에 있다. 이 feature를 끄면
+//! (`default-features = false`) HTTP 클라이언트(`ureq`·TLS)를 링크하지 않으며,
+//! 공급은 `RHWP_WEBFONT_OFFLINE=1`과 같게 동작한다 — 검증된 캐시만 쓰고, 캐시가
+//! 없으면 다운로드 실패와 같이 `unavailable`에 기록해 로컬 글꼴 대체로 진행한다.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use super::font_environment::FontEnvironment;
 use crate::error::HwpError;
@@ -302,43 +306,7 @@ fn prepare_resource(source: &str, cache: &Path) -> Result<(PathBuf, String), Str
     })();
     let data = match cached {
         Some(data) => data,
-        None => {
-            if std::env::var_os("RHWP_WEBFONT_OFFLINE").is_some_and(|value| value == "1") {
-                return Err("오프라인 모드이며 검증된 캐시가 없습니다".into());
-            }
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .timeout_global(Some(Duration::from_secs(15)))
-                .max_redirects(0)
-                .build()
-                .into();
-            let mut response = agent
-                .get(&url)
-                .call()
-                .map_err(|e| format!("글꼴 다운로드 실패: {e}"))?;
-            let bytes = response
-                .body_mut()
-                .with_config()
-                .limit(MAX_FONT_BYTES as u64)
-                .read_to_vec()
-                .map_err(|e| format!("글꼴 읽기 실패: {e}"))?;
-            if expected_kopub_hash(&url).is_some_and(|expected| hex(&bytes) != expected) {
-                return Err("공개 원본 글꼴의 SHA-256이 다릅니다".into());
-            }
-            let data = decode_font(&bytes)?;
-            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-            atomic_write(&program, &data)?;
-            let receipt = NativeWebfontResource {
-                url: url.clone(),
-                source_sha256: hex(&bytes),
-                native_sha256: hex(&data),
-                native_bytes: data.len(),
-            };
-            atomic_write(
-                &receipt_path,
-                &serde_json::to_vec(&receipt).map_err(|e| e.to_string())?,
-            )?;
-            data
-        }
+        None => download_resource(&url, &folder, &program, &receipt_path)?,
     };
     let mut database = usvg::fontdb::Database::new();
     database.load_font_data(data);
@@ -354,6 +322,67 @@ fn prepare_resource(source: &str, cache: &Path) -> Result<(PathBuf, String), Str
     Ok((folder, name))
 }
 
+/// 검증된 캐시가 없을 때 고정 공급 주소에서 내려받아 캐시에 기록한다.
+#[cfg(feature = "native-webfonts")]
+fn download_resource(
+    url: &str,
+    folder: &Path,
+    program: &Path,
+    receipt_path: &Path,
+) -> Result<Vec<u8>, String> {
+    if std::env::var_os("RHWP_WEBFONT_OFFLINE").is_some_and(|value| value == "1") {
+        return Err("오프라인 모드이며 검증된 캐시가 없습니다".into());
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(15)))
+        .max_redirects(0)
+        .build()
+        .into();
+    let mut response = agent
+        .get(url)
+        .call()
+        .map_err(|e| format!("글꼴 다운로드 실패: {e}"))?;
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_FONT_BYTES as u64)
+        .read_to_vec()
+        .map_err(|e| format!("글꼴 읽기 실패: {e}"))?;
+    if expected_kopub_hash(url).is_some_and(|expected| hex(&bytes) != expected) {
+        return Err("공개 원본 글꼴의 SHA-256이 다릅니다".into());
+    }
+    let data = decode_font(&bytes)?;
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    atomic_write(program, &data)?;
+    let receipt = NativeWebfontResource {
+        url: url.to_owned(),
+        source_sha256: hex(&bytes),
+        native_sha256: hex(&data),
+        native_bytes: data.len(),
+    };
+    atomic_write(
+        receipt_path,
+        &serde_json::to_vec(&receipt).map_err(|e| e.to_string())?,
+    )?;
+    Ok(data)
+}
+
+/// `native-webfonts` feature 없이 빌드하면 내려받지 않는다. 결과는 오프라인
+/// 모드의 캐시 부재와 같아 호출자는 이 글꼴을 `unavailable`로 기록한다.
+#[cfg(not(feature = "native-webfonts"))]
+fn download_resource(
+    _url: &str,
+    _folder: &Path,
+    _program: &Path,
+    _receipt_path: &Path,
+) -> Result<Vec<u8>, String> {
+    Err(
+        "웹폰트 내려받기가 없는 빌드(native-webfonts feature 꺼짐)이며 검증된 캐시가 없습니다"
+            .into(),
+    )
+}
+
+#[cfg(feature = "native-webfonts")]
 fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     let mut nonce = [0u8; 16];
     getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;

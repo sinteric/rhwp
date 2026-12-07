@@ -31,6 +31,22 @@ jobs:
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266
       - name: Hanji's build (no default features)
         run: cargo check --locked --lib --no-default-features
+      # Hanji links rhwp with default-features = false and never downloads web fonts.
+      # The native web-font download (ureq -> rustls -> ring / aws-lc) lives behind the
+      # `native-webfonts` default feature; an upstream sync that makes ureq unconditional
+      # again (+11 MB in Hanji's release binary, C toolchain for aws-lc-sys) fails here.
+      - name: No HTTP/TLS stack without default features
+        run: |
+          tree=$(cargo tree --locked -p rhwp --no-default-features -e normal --target all --prefix none --format '{p}')
+          bad=$(printf '%s\n' "$tree" | sed 's/ (\*)$//' | sort -u \
+            | grep -E '^(ureq|ureq-proto|rustls|rustls-webpki|aws-lc-rs|aws-lc-sys|webpki-roots|ring) ' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::rhwp --no-default-features pulls an HTTP/TLS stack again:"
+            echo "$bad"
+            cargo tree --locked -p rhwp --no-default-features -e normal --target all -i ureq || true
+            exit 1
+          fi
+          echo "ok: no ureq/rustls/aws-lc/ring/webpki-roots in rhwp --no-default-features"
       - name: Fork contract tests
         run: |
           node scripts/rust-test-suite-manifest.mjs --prepare > /dev/null
