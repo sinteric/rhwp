@@ -48,6 +48,91 @@ fn tac_tables_keep_stored_top_spacing_at_section_start_and_forced_page_break() {
 }
 
 #[test]
+fn explicit_page_tac_saved_origin_is_painted_once() {
+    // Paragraph 11 of footnote-01 opens page 2 with an explicit page break and a
+    // 1x3 TAC title table whose saved first LINE_SEG vpos (1500 HU, 20 px) equals
+    // its own spacing before. Upstream's #7203 column-top path paints that origin
+    // for HWP5 and HWPX; the fork's HWPX hook reserves it in the typeset fit only.
+    // Relations checked: the HWPX table starts exactly one saved origin (plus its
+    // outer top margin) below the column top, and at the same y as the HWP5 render
+    // of the same source; the following body line keeps the saved ladder distance.
+    // Adding the origin in `layout_table_item` as well moved it 20 px lower.
+    use rhwp::document_core::DocumentCore;
+    use rhwp::model::control::Control;
+    use rhwp::renderer::render_tree::RenderNode;
+
+    const TITLE_PARA: usize = 11;
+    const BODY_PARA: usize = 13;
+    const PAGE: u32 = 1;
+
+    fn first<'a>(
+        node: &'a RenderNode,
+        pred: &dyn Fn(&RenderNode) -> bool,
+    ) -> Option<&'a RenderNode> {
+        if pred(node) {
+            return Some(node);
+        }
+        node.children.iter().find_map(|child| first(child, pred))
+    }
+    let px = |hu: i64| hu as f64 * 96.0 / 7200.0;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let measure = |rel: &str| {
+        let bytes = std::fs::read(root.join(rel)).expect("read sample");
+        let core = DocumentCore::from_bytes(&bytes).expect("parse sample");
+        assert_eq!(core.page_count(), 6, "{rel}: Hancom Print page count");
+        let title = &core.document().sections[0].paragraphs[TITLE_PARA];
+        assert!(
+            matches!(
+                title.column_type,
+                rhwp::model::paragraph::ColumnBreakType::Page
+            ),
+            "{rel}: title paragraph opens page 2 with an explicit page break"
+        );
+        let outer_top = match title.controls.as_slice() {
+            [Control::Table(table)] if table.common.treat_as_char => table.outer_margin_top,
+            _ => panic!("{rel}: title paragraph holds one TAC table"),
+        };
+        let vpos = title.line_segs[0].vertical_pos;
+        assert!(vpos > 0, "{rel}: saved line origin is the contract input");
+        let tree = core.build_page_render_tree(PAGE).expect("page 2");
+        let table = first(&tree.root, &|node| {
+            matches!(&node.node_type, RenderNodeType::Table(t)
+                if t.para_index == Some(TITLE_PARA) && t.cell_context.is_none())
+        })
+        .expect("title table on page 2")
+        .bbox
+        .y;
+        let column = first(&tree.root, &|node| {
+            matches!(node.node_type, RenderNodeType::Column(_))
+        })
+        .expect("column")
+        .bbox
+        .y;
+        let body = first(&tree.root, &|node| {
+            matches!(&node.node_type, RenderNodeType::TextLine(line)
+                if line.para_index == Some(BODY_PARA) && line.line_index == Some(0))
+        })
+        .expect("body line after the title table")
+        .bbox
+        .y;
+        let once = px(i64::from(vpos)) + px(i64::from(outer_top));
+        assert!(
+            (table - column - once).abs() <= 1.0,
+            "{rel}: table starts {:.2}px below the column top; saved origin once is {once:.2}px",
+            table - column
+        );
+        (table, body)
+    };
+    let (hwp_table, hwp_body) = measure("samples/footnote-01.hwp");
+    let (hwpx_table, hwpx_body) = measure("samples/hwpx/footnote-01.hwpx");
+    assert!(
+        (hwpx_table - hwp_table).abs() <= 1.0 && (hwpx_body - hwp_body).abs() <= 1.0,
+        "HWPX and HWP5 place the same source alike: table {hwpx_table:.2}/{hwp_table:.2}, \
+         body {hwpx_body:.2}/{hwp_body:.2}"
+    );
+}
+
+#[test]
 fn forced_page_tac_spacing_comes_from_the_saved_line_origin() {
     use rhwp::document_core::DocumentCore;
     use rhwp::renderer::render_tree::RenderNode;
