@@ -1322,10 +1322,12 @@ fn tac_column_top_stored_vpos_px(para: &Paragraph, spacing_before: f64, dpi: f64
     (vpos_px <= spacing_before + 0.5).then_some(vpos_px)
 }
 
-/// Preserve a saved HWPX TAC line origin at an explicit page/section boundary.
-/// Native HWP5 and inline placement already own their origins. The XML block
-/// fallback shares this saved position between fit and paint, rather than full
-/// paragraph spacing. Natural transitions still trim paragraph spacing.
+/// Preserve a saved HWPX TAC line origin at an explicit page/section boundary
+/// in the typeset fit (`host_spacing::resolve`). Paint already adds the same
+/// saved origin through the #7203 column-top TAC path in
+/// `layout_table_control_block` (HWP5 and, since upstream b8ad21f7d, HWPX), so
+/// it must not be added again in `layout_table_item`. Natural transitions still
+/// trim paragraph spacing.
 pub(crate) fn tac_explicit_boundary_stored_spacing_px(
     profile: crate::model::provenance::LayoutCompatibilityProfile,
     para: &Paragraph,
@@ -16451,23 +16453,15 @@ impl LayoutEngine {
                                 }
                             }
                         }
-                        let spacing_before = styles
-                            .para_styles
-                            .get(ps_id)
-                            .map(|ps| ps.spacing_before)
-                            .unwrap_or(0.0);
                         if !is_column_top && !host_text_precedes {
+                            let spacing_before = styles
+                                .para_styles
+                                .get(ps_id)
+                                .map(|ps| ps.spacing_before)
+                                .unwrap_or(0.0);
                             if spacing_before > 0.0 {
                                 y_offset += spacing_before;
                             }
-                        } else if is_column_top {
-                            y_offset += tac_explicit_boundary_stored_spacing_px(
-                                self.profile.get(),
-                                para,
-                                para_index,
-                                spacing_before,
-                                self.dpi,
-                            );
                         }
                         if outer_margin_top_px > 0.0 {
                             y_offset += outer_margin_top_px;
