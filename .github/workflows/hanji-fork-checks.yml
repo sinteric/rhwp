@@ -34,7 +34,7 @@ jobs:
       - name: Fork contract tests
         run: |
           node scripts/rust-test-suite-manifest.mjs --prepare > /dev/null
-          for module in issue_598_footnote_marker_nav hanji_rust199_compatibility; do
+          for module in issue_598_footnote_marker_nav hanji_rust199_compatibility hanji_tac_mixed_stored_cells; do
             suite=$(grep -l "^mod ${module};$" tests/generated/*.rs | head -1)
             test -n "$suite" || { echo "no generated suite holds ${module}"; exit 1; }
             cargo test --locked --test "$(basename "$suite" .rs)" "${module}::"
