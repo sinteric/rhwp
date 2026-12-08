@@ -63,7 +63,34 @@ impl<'a> TacFlowQuery<'a> {
                         )
                 })
         });
+        // 저장 줄이 있는 칸과 없는 칸이 섞인 표: 저장 줄 없는 칸은 지금 내용으로 재조판한다.
+        // 그 칸의 현재 내용(상하 여백 포함)이 저장 칸 선언 높이를 넘으면 그 행은 저장 당시보다
+        // 자랐고, host의 옛 저장 줄은 표의 현재 점유를 나타내지 못한다(Hanji 같은 편집기가
+        // 고친 칸 문단의 linesegarray만 지운 저장본). 선언 안에 드는 재조판 칸은 행을 키우지
+        // 않으므로 저장 줄을 그대로 따른다.
+        let reflowed_cell_outgrows_row = || {
+            measured_cells.iter().any(|current| {
+                table
+                    .cells
+                    .iter()
+                    .find(|source| {
+                        usize::from(source.row) == current.row
+                            && usize::from(source.col) == current.col
+                    })
+                    .is_some_and(|source| {
+                        source
+                            .paragraphs
+                            .iter()
+                            .any(crate::renderer::para_has_no_stored_line_segs)
+                            && current.padding_top
+                                + current.total_content_height
+                                + current.padding_bottom
+                                > hwpunit_to_px(source.height as i32, self.dpi) + 0.5
+                    })
+            })
+        };
         rebuilt_stored_rows
+            || reflowed_cell_outgrows_row()
             || table
                 .cells
                 .iter()
