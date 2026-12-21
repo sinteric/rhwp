@@ -33,7 +33,7 @@ jobs:
         run: cargo check --locked --lib --no-default-features
       # Hanji links rhwp with default-features = false and never downloads web fonts.
       # The native web-font download (ureq -> rustls -> ring / aws-lc) lives behind the
-      # `native-webfonts` default feature; an upstream sync that makes ureq unconditional
+      # `native-webfont-download` default feature; an upstream sync that makes ureq unconditional
       # again (+11 MB in Hanji's release binary, C toolchain for aws-lc-sys) fails here.
       - name: No HTTP/TLS stack without default features
         run: |
