@@ -2,7 +2,7 @@
 
 Upstream: zune-jpeg **0.5.15** (licenses and original manifest retained;
 per-file source hashes in `UPSTREAM.json`). Local package: `rhwp-zune-jpeg`
-**0.5.15-rhwp.1**, `publish = ["crates-io"]`. zune-core remains **0.5.3**.
+**0.5.15-rhwp.1**, `publish = ["crates-io"]`. zune-core is **0.5.3** or later.
 This is a separate dependency of the optional PDF importer and the Print JPEG
 transfer. The ordinary image
 crate continues to use registry zune-jpeg. No decoder feature or SIMD algorithm

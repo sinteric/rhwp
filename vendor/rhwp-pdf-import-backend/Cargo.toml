@@ -687,7 +687,7 @@ version = "=0.5.15-rhwp.1"
 path = "../rhwp-zune-jpeg"
 
 [dependencies.zune-core]
-version = "=0.5.3"
+version = "0.5.3"
 
 [dependencies.jpeg-decoder-limited]
 package = "rhwp-jpeg-decoder"
