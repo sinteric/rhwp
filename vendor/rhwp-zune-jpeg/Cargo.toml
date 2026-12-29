@@ -27,7 +27,7 @@ portable_simd = []
 std = ["zune-core/std"]
 log = ["zune-core/log"]
 [dependencies.zune-core]
-version = "=0.5.3"
+version = "0.5.3"
 [lints.rust.unexpected_cfgs]
 level = "warn"
 check-cfg = ["cfg(fuzzing)"]
